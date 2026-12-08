@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net6.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>ComandoColor</AssemblyName>
     <RootNamespace>ComandoColorMod</RootNamespace>
     <LangVersion>latest</LangVersion>
@@ -10,16 +10,23 @@
 
   <ItemGroup>
     <Reference Include="BepInEx.Core">
-      <HintPath>$(BepInExDir)/core/BepInEx.Core.dll</HintPath>
+      <HintPath>refs/runtime/BepInEx.Core.dll</HintPath>
     </Reference>
+
     <Reference Include="BepInEx.Unity.IL2CPP">
-      <HintPath>$(BepInExDir)/core/BepInEx.Unity.IL2CPP.dll</HintPath>
+      <HintPath>refs/runtime/BepInEx.Unity.IL2CPP.dll</HintPath>
     </Reference>
+
     <Reference Include="0Harmony">
-      <HintPath>$(BepInExDir)/core/0Harmony.dll</HintPath>
+      <HintPath>refs/runtime/0Harmony.dll</HintPath>
     </Reference>
+
     <Reference Include="Assembly-CSharp">
-      <HintPath>$(GameManagedDir)/Assembly-CSharp.dll</HintPath>
+      <HintPath>refs/interop/Assembly-CSharp.dll</HintPath>
+    </Reference>
+
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>refs/interop/UnityEngine.CoreModule.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>
