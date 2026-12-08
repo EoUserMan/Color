@@ -22,16 +22,20 @@
       <HintPath>refs/runtime/0Harmony.dll</HintPath>
     </Reference>
 
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>refs/interop/Il2Cppmscorlib.dll</HintPath>
+    </Reference>
+
+    <Reference Include="Il2CppInterop.Runtime">
+      <HintPath>refs/runtime/Il2CppInterop.Runtime.dll</HintPath>
+    </Reference>
+
     <Reference Include="Assembly-CSharp">
       <HintPath>refs/interop/Assembly-CSharp.dll</HintPath>
     </Reference>
 
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>refs/interop/UnityEngine.CoreModule.dll</HintPath>
-    </Reference>
-
-    <Reference Include="Il2Cppmscorlib">
-      <HintPath>refs/interop/Il2Cppmscorlib.dll</HintPath>
     </Reference>
   </ItemGroup>
 
