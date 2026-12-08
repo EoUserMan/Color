@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using BepInEx;
 using BepInEx.Logging;
@@ -9,7 +10,7 @@ using HarmonyLib;
 
 namespace ComandoColorMod
 {
-    [BepInPlugin(Id, "ComandoColor", "0.2.0")]
+    [BepInPlugin(Id, "ComandoColor", "0.3.0")]
     public class Plugin : BasePlugin
     {
         public const string Id = "com.comandocolor.mod";
@@ -19,20 +20,91 @@ namespace ComandoColorMod
         {
             L = Log;
 
+            var harmony = new Harmony(Id);
+
             try
             {
-                new Harmony(Id)
-                    .CreateClassProcessor(typeof(SendFreeChatPatch))
-                    .Patch();
+                harmony.CreateClassProcessor(typeof(SendFreeChatPatch)).Patch();
+
+                // Mantém o botão de chat ativo.
+                int patches = ChatButtonVisibilityPatch.Install(harmony);
 
                 L.LogInfo("[COR] Chat patch instalado.");
+                L.LogInfo("[COR] Patches de visibilidade: " + patches);
             }
             catch (Exception e)
             {
-                L.LogError("[COR] Erro ao instalar patch: " + e);
+                L.LogError("[COR] Erro ao instalar patches: " + e);
             }
 
-            L.LogInfo("[COR] ComandoColor 0.2.0 carregado.");
+            L.LogInfo("[COR] ComandoColor 0.3.0 carregado.");
+        }
+    }
+
+    internal static class ChatButtonVisibilityPatch
+    {
+        private static void Prefix(ref bool __0)
+        {
+            // Impede que o jogo esconda o botão de chat.
+            __0 = true;
+        }
+
+        public static int Install(Harmony harmony)
+        {
+            int total = 0;
+
+            try
+            {
+                MethodInfo prefix = typeof(ChatButtonVisibilityPatch).GetMethod(
+                    nameof(Prefix),
+                    BindingFlags.Static | BindingFlags.NonPublic
+                );
+
+                MethodInfo[] methods = typeof(ChatController).GetMethods(
+                    BindingFlags.Instance |
+                    BindingFlags.Static |
+                    BindingFlags.Public |
+                    BindingFlags.NonPublic
+                );
+
+                foreach (MethodInfo method in methods)
+                {
+                    if (method.Name != "SetHudActive")
+                        continue;
+
+                    ParameterInfo[] parameters = method.GetParameters();
+
+                    if (parameters.Length != 1 ||
+                        parameters[0].ParameterType != typeof(bool))
+                        continue;
+
+                    harmony.Patch(
+                        method,
+                        prefix: new HarmonyMethod(prefix)
+                    );
+
+                    total++;
+
+                    Plugin.L.LogInfo(
+                        "[COR] Visibilidade corrigida: " + method.Name
+                    );
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.L.LogError(
+                    "[COR] Erro no patch do botão: " + e
+                );
+            }
+
+            if (total == 0)
+            {
+                Plugin.L.LogWarning(
+                    "[COR] SetHudActive(bool) não encontrado em ChatController."
+                );
+            }
+
+            return total;
         }
     }
 
@@ -161,12 +233,16 @@ namespace ComandoColorMod
             {
                 var campo = __instance.freeChatField;
 
-                if (campo == null) return true;
+                if (campo == null)
+                    return false;
 
                 string bruto = campo.Text;
 
                 if (string.IsNullOrWhiteSpace(bruto))
-                    return true;
+                {
+                    campo.Clear();
+                    return false;
+                }
 
                 string t = bruto.Trim();
 
@@ -180,10 +256,18 @@ namespace ComandoColorMod
                     ? ""
                     : t.Substring(esp + 1).Trim();
 
+                // Só permite os três comandos.
                 if (cmd != "/color" &&
                     cmd != "/colour" &&
                     cmd != "/cor")
-                    return true;
+                {
+                    campo.Clear();
+                    __instance.AddChatWarning(
+                        "Somente comandos /color, /colour ou /cor são permitidos."
+                    );
+
+                    return false;
+                }
 
                 bool pt = cmd == "/cor";
 
@@ -196,7 +280,7 @@ namespace ComandoColorMod
             catch (Exception e)
             {
                 Plugin.L.LogError("[COR] Erro no chat: " + e);
-                return true;
+                return false;
             }
         }
 
@@ -226,7 +310,7 @@ namespace ComandoColorMod
                 return;
             }
 
-            // Um único argumento: altera a própria cor.
+            // Um argumento: muda a própria cor.
             if (arg.IndexOfAny(new[] { ' ', '\t' }) < 0)
             {
                 bool ptNome;
@@ -247,13 +331,9 @@ namespace ComandoColorMod
                 try
                 {
                     if (cli.AmHost)
-                    {
                         local.RpcSetColor((byte)id);
-                    }
                     else
-                    {
                         local.CmdCheckColor((byte)id);
-                    }
 
                     chat.AddChatWarning(
                         (pt ? "Sua cor foi alterada para " :
@@ -271,7 +351,7 @@ namespace ComandoColorMod
             // Dois ou mais argumentos:
             // /color cyan blue
             // /color EoUser blue
-            // O último argumento é a nova cor.
+
             int ultimoEspaco = arg.LastIndexOfAny(new[] { ' ', '\t' });
 
             string identificador = arg.Substring(0, ultimoEspaco).Trim();
@@ -279,7 +359,8 @@ namespace ComandoColorMod
 
             if (identificador.Length == 0 || novaCorTexto.Length == 0)
             {
-                chat.AddChatWarning("Uso: /color <jogador ou cor atual> <nova cor>");
+                chat.AddChatWarning(
+                    "Uso: /color <jogador ou cor atual> <nova cor>");
                 return;
             }
 
@@ -294,10 +375,10 @@ namespace ComandoColorMod
 
             if (ptNova) pt = true;
 
-            // Procura primeiro pelo nome exato do jogador.
             PlayerControl encontrado = null;
             int quantidade = 0;
 
+            // Procura pelo nome exato.
             foreach (PlayerControl jogador in PlayerControl.AllPlayerControls)
             {
                 if (jogador == null || jogador.Data == null)
@@ -315,7 +396,10 @@ namespace ComandoColorMod
             if (quantidade == 0)
             {
                 bool ptIdentificador;
-                int corAtual = Cores.Achar(identificador, out ptIdentificador);
+                int corAtual = Cores.Achar(
+                    identificador,
+                    out ptIdentificador
+                );
 
                 if (corAtual >= 0)
                 {
@@ -344,9 +428,9 @@ namespace ComandoColorMod
             if (quantidade > 1)
             {
                 chat.AddChatWarning(
-                    (pt
+                    pt
                     ? "Mais de um jogador corresponde a essa cor. Use o nome."
-                    : "More than one player has that color. Use their name."));
+                    : "More than one player has that color. Use their name.");
                 return;
             }
 
@@ -355,7 +439,6 @@ namespace ComandoColorMod
 
             try
             {
-                // O jogador pode alterar a própria cor sem ser host.
                 if (encontrado == local)
                 {
                     if (cli.AmHost)
@@ -371,7 +454,7 @@ namespace ComandoColorMod
                     return;
                 }
 
-                // Alterar outro jogador exige autoridade do host.
+                // Mudar a cor de outro jogador exige ser host.
                 if (!cli.AmHost)
                 {
                     chat.AddChatWarning(
@@ -397,7 +480,9 @@ namespace ComandoColorMod
             }
             catch (Exception e)
             {
-                Plugin.L.LogError("[COR] Erro ao mudar cor de outro jogador: " + e);
+                Plugin.L.LogError(
+                    "[COR] Erro ao mudar cor de outro jogador: " + e
+                );
 
                 chat.AddChatWarning(
                     pt
