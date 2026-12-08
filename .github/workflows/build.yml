@@ -1,0 +1,37 @@
+name: Build ComandoColor
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 6.0.x
+
+      - name: Compilar mod
+        run: dotnet build ComandoColor.csproj --configuration Release
+        env:
+          BepInExDir: ${{ github.workspace }}/libs/BepInEx
+          GameManagedDir: ${{ github.workspace }}/libs/Game
+
+      - name: Preparar DLL
+        run: |
+          mkdir -p output
+          cp bin/Release/net6.0/ComandoColor.dll output/
+
+      - name: Publicar DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: ComandoColor
+          path: output/ComandoColor.dll
