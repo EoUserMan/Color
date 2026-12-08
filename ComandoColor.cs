@@ -10,7 +10,7 @@ using HarmonyLib;
 
 namespace ComandoColorMod
 {
-    [BepInPlugin(Id, "ComandoColor", "0.3.0")]
+    [BepInPlugin(Id, "ComandoColor", "0.3.1")]
     public class Plugin : BasePlugin
     {
         public const string Id = "com.comandocolor.mod";
@@ -20,33 +20,118 @@ namespace ComandoColorMod
         {
             L = Log;
 
-            var harmony = new Harmony(Id);
-
             try
             {
-                harmony.CreateClassProcessor(typeof(SendFreeChatPatch)).Patch();
+                var harmony = new Harmony(Id);
 
-                // Mantém o botão de chat ativo.
-                int patches = ChatButtonVisibilityPatch.Install(harmony);
+                harmony.CreateClassProcessor(
+                    typeof(SendFreeChatPatch)).Patch();
 
-                L.LogInfo("[COR] Chat patch instalado.");
-                L.LogInfo("[COR] Patches de visibilidade: " + patches);
+                int total = ChatButtonVisibilityPatch.Install(harmony);
+
+                L.LogInfo("[COR] Patches instalados: " + total);
+                L.LogInfo("[COR] ComandoColor 0.3.1 carregado.");
             }
             catch (Exception e)
             {
                 L.LogError("[COR] Erro ao instalar patches: " + e);
             }
-
-            L.LogInfo("[COR] ComandoColor 0.3.0 carregado.");
         }
     }
 
     internal static class ChatButtonVisibilityPatch
     {
+        private static readonly BindingFlags Flags =
+            BindingFlags.Instance |
+            BindingFlags.Static |
+            BindingFlags.Public |
+            BindingFlags.NonPublic;
+
+        private static object GetMember(object obj, string name)
+        {
+            if (obj == null) return null;
+
+            Type type = obj.GetType();
+
+            FieldInfo field = type.GetField(name, Flags);
+            if (field != null)
+                return field.GetValue(obj);
+
+            PropertyInfo property = type.GetProperty(name, Flags);
+            if (property != null)
+                return property.GetValue(obj, null);
+
+            return null;
+        }
+
+        private static object GetStaticMember(Type type, string name)
+        {
+            FieldInfo field = type.GetField(name, Flags);
+            if (field != null)
+                return field.GetValue(null);
+
+            PropertyInfo property = type.GetProperty(name, Flags);
+            if (property != null)
+                return property.GetValue(null, null);
+
+            return null;
+        }
+
+        private static void Activate(object button)
+        {
+            if (button == null) return;
+
+            object gameObject = GetMember(button, "gameObject");
+
+            if (gameObject == null)
+                gameObject = button;
+
+            MethodInfo setActive = gameObject.GetType().GetMethod(
+                "SetActive",
+                Flags,
+                null,
+                new Type[] { typeof(bool) },
+                null
+            );
+
+            if (setActive != null)
+                setActive.Invoke(gameObject, new object[] { true });
+        }
+
+        internal static void ForceVisible()
+        {
+            try
+            {
+                object hud = GetStaticMember(
+                    typeof(HudManager), "Instance");
+
+                if (hud == null) return;
+
+                object chat = GetMember(hud, "Chat");
+                if (chat == null) return;
+
+                object button = GetMember(chat, "OpenChatButton");
+
+                if (button == null)
+                    button = GetMember(chat, "chatButton");
+
+                Activate(button);
+            }
+            catch (Exception e)
+            {
+                Plugin.L.LogError(
+                    "[COR] Erro ao ativar botão: " + e);
+            }
+        }
+
         private static void Prefix(ref bool __0)
         {
-            // Impede que o jogo esconda o botão de chat.
             __0 = true;
+        }
+
+        private static void Postfix()
+        {
+            ForceVisible();
         }
 
         public static int Install(Harmony harmony)
@@ -55,53 +140,73 @@ namespace ComandoColorMod
 
             try
             {
-                MethodInfo prefix = typeof(ChatButtonVisibilityPatch).GetMethod(
-                    nameof(Prefix),
-                    BindingFlags.Static | BindingFlags.NonPublic
-                );
+                MethodInfo prefix = typeof(ChatButtonVisibilityPatch)
+                    .GetMethod(nameof(Prefix), Flags);
 
-                MethodInfo[] methods = typeof(ChatController).GetMethods(
-                    BindingFlags.Instance |
-                    BindingFlags.Static |
-                    BindingFlags.Public |
-                    BindingFlags.NonPublic
-                );
+                MethodInfo postfix = typeof(ChatButtonVisibilityPatch)
+                    .GetMethod(nameof(Postfix), Flags);
 
-                foreach (MethodInfo method in methods)
+                Assembly assembly = typeof(HudManager).Assembly;
+
+                foreach (Type type in assembly.GetTypes())
                 {
-                    if (method.Name != "SetHudActive")
+                    MethodInfo[] methods;
+
+                    try
+                    {
+                        methods = type.GetMethods(Flags);
+                    }
+                    catch
+                    {
                         continue;
+                    }
 
-                    ParameterInfo[] parameters = method.GetParameters();
+                    foreach (MethodInfo method in methods)
+                    {
+                        try
+                        {
+                            if (method.Name == "SetHudActive")
+                            {
+                                ParameterInfo[] parameters =
+                                    method.GetParameters();
 
-                    if (parameters.Length != 1 ||
-                        parameters[0].ParameterType != typeof(bool))
-                        continue;
+                                if (parameters.Length == 1 &&
+                                    parameters[0].ParameterType == typeof(bool))
+                                {
+                                    harmony.Patch(
+                                        method,
+                                        prefix: new HarmonyMethod(prefix));
 
-                    harmony.Patch(
-                        method,
-                        prefix: new HarmonyMethod(prefix)
-                    );
+                                    total++;
+                                }
+                            }
 
-                    total++;
+                            if ((type == typeof(HudManager) ||
+                                 type == typeof(ChatController)) &&
+                                method.Name == "Update" &&
+                                method.GetParameters().Length == 0)
+                            {
+                                harmony.Patch(
+                                    method,
+                                    postfix: new HarmonyMethod(postfix));
 
-                    Plugin.L.LogInfo(
-                        "[COR] Visibilidade corrigida: " + method.Name
-                    );
+                                total++;
+                            }
+                        }
+                        catch (Exception e)
+                        {
+                            Plugin.L.LogWarning(
+                                "[COR] Falha no patch " +
+                                type.Name + "." + method.Name +
+                                ": " + e.Message);
+                        }
+                    }
                 }
             }
             catch (Exception e)
             {
                 Plugin.L.LogError(
-                    "[COR] Erro no patch do botão: " + e
-                );
-            }
-
-            if (total == 0)
-            {
-                Plugin.L.LogWarning(
-                    "[COR] SetHudActive(bool) não encontrado em ChatController."
-                );
+                    "[COR] Erro procurando métodos: " + e);
             }
 
             return total;
@@ -234,7 +339,11 @@ namespace ComandoColorMod
                 var campo = __instance.freeChatField;
 
                 if (campo == null)
-                    return false;
+                    return true;
+
+                // Durante reuniões, o chat normal continua funcionando.
+                if (MeetingHud.Instance != null)
+                    return true;
 
                 string bruto = campo.Text;
 
@@ -256,15 +365,14 @@ namespace ComandoColorMod
                     ? ""
                     : t.Substring(esp + 1).Trim();
 
-                // Só permite os três comandos.
                 if (cmd != "/color" &&
                     cmd != "/colour" &&
                     cmd != "/cor")
                 {
                     campo.Clear();
+
                     __instance.AddChatWarning(
-                        "Somente comandos /color, /colour ou /cor são permitidos."
-                    );
+                        "Somente comandos /color, /colour ou /cor são permitidos.");
 
                     return false;
                 }
@@ -310,7 +418,6 @@ namespace ComandoColorMod
                 return;
             }
 
-            // Um argumento: muda a própria cor.
             if (arg.IndexOfAny(new[] { ' ', '\t' }) < 0)
             {
                 bool ptNome;
@@ -348,10 +455,6 @@ namespace ComandoColorMod
                 return;
             }
 
-            // Dois ou mais argumentos:
-            // /color cyan blue
-            // /color EoUser blue
-
             int ultimoEspaco = arg.LastIndexOfAny(new[] { ' ', '\t' });
 
             string identificador = arg.Substring(0, ultimoEspaco).Trim();
@@ -378,7 +481,6 @@ namespace ComandoColorMod
             PlayerControl encontrado = null;
             int quantidade = 0;
 
-            // Procura pelo nome exato.
             foreach (PlayerControl jogador in PlayerControl.AllPlayerControls)
             {
                 if (jogador == null || jogador.Data == null)
@@ -392,14 +494,11 @@ namespace ComandoColorMod
                 }
             }
 
-            // Se não encontrou pelo nome, procura pela cor atual.
             if (quantidade == 0)
             {
                 bool ptIdentificador;
                 int corAtual = Cores.Achar(
-                    identificador,
-                    out ptIdentificador
-                );
+                    identificador, out ptIdentificador);
 
                 if (corAtual >= 0)
                 {
@@ -454,7 +553,6 @@ namespace ComandoColorMod
                     return;
                 }
 
-                // Mudar a cor de outro jogador exige ser host.
                 if (!cli.AmHost)
                 {
                     chat.AddChatWarning(
@@ -481,8 +579,7 @@ namespace ComandoColorMod
             catch (Exception e)
             {
                 Plugin.L.LogError(
-                    "[COR] Erro ao mudar cor de outro jogador: " + e
-                );
+                    "[COR] Erro ao mudar cor de outro jogador: " + e);
 
                 chat.AddChatWarning(
                     pt
