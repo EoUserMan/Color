@@ -6,32 +6,43 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar repositório
+      - name: Baixar código
         uses: actions/checkout@v4
 
-      - name: Instalar .NET
+      - name: Extrair bibliotecas
+        run: |
+          unzip -o OnePlayer-refs.zip -d .
+          test -f refs/runtime/BepInEx.Core.dll
+          test -f refs/runtime/BepInEx.Unity.IL2CPP.dll
+          test -f refs/runtime/0Harmony.dll
+          test -f refs/interop/Assembly-CSharp.dll
+
+      - name: Instalar .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 6.0.x
+          dotnet-version: '10.0.x'
 
-      - name: Compilar mod
-        run: dotnet build ComandoColor.csproj --configuration Release
-        env:
-          BepInExDir: ${{ github.workspace }}/libs/BepInEx
-          GameManagedDir: ${{ github.workspace }}/libs/Game
-
-      - name: Preparar DLL
+      - name: Verificar arquivos
         run: |
-          mkdir -p output
-          cp bin/Release/net6.0/ComandoColor.dll output/
+          ls -la
+          ls refs/runtime
+          ls refs/interop
+
+      - name: Compilar ComandoColor
+        run: dotnet build ComandoColor.csproj --configuration Release --verbosity minimal
 
       - name: Publicar DLL
         uses: actions/upload-artifact@v4
         with:
           name: ComandoColor
-          path: output/ComandoColor.dll
+          path: bin/Release/net10.0/ComandoColor.dll
+          if-no-files-found: error
+          retention-days: 14
