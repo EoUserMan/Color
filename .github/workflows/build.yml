@@ -1,48 +1,32 @@
-name: Build ComandoColor
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ComandoColor</AssemblyName>
+    <RootNamespace>ComandoColorMod</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+  <ItemGroup>
+    <Reference Include="BepInEx.Core">
+      <HintPath>refs/runtime/BepInEx.Core.dll</HintPath>
+    </Reference>
 
-permissions:
-  contents: read
+    <Reference Include="BepInEx.Unity.IL2CPP">
+      <HintPath>refs/runtime/BepInEx.Unity.IL2CPP.dll</HintPath>
+    </Reference>
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+    <Reference Include="0Harmony">
+      <HintPath>refs/runtime/0Harmony.dll</HintPath>
+    </Reference>
 
-    steps:
-      - name: Baixar código
-        uses: actions/checkout@v4
+    <Reference Include="Assembly-CSharp">
+      <HintPath>refs/interop/Assembly-CSharp.dll</HintPath>
+    </Reference>
 
-      - name: Extrair bibliotecas
-        run: |
-          unzip -o OnePlayer-refs.zip -d .
-          test -f refs/runtime/BepInEx.Core.dll
-          test -f refs/runtime/BepInEx.Unity.IL2CPP.dll
-          test -f refs/runtime/0Harmony.dll
-          test -f refs/interop/Assembly-CSharp.dll
-
-      - name: Instalar .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Verificar arquivos
-        run: |
-          ls -la
-          ls refs/runtime
-          ls refs/interop
-
-      - name: Compilar ComandoColor
-        run: dotnet build ComandoColor.csproj --configuration Release --verbosity minimal
-
-      - name: Publicar DLL
-        uses: actions/upload-artifact@v4
-        with:
-          name: ComandoColor
-          path: bin/Release/net10.0/ComandoColor.dll
-          if-no-files-found: error
-          retention-days: 14
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>refs/interop/UnityEngine.CoreModule.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
