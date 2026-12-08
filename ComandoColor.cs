@@ -9,7 +9,7 @@ using HarmonyLib;
 
 namespace ComandoColorMod
 {
-    [BepInPlugin(Id, "ComandoColor", "0.1.1")]
+    [BepInPlugin(Id, "ComandoColor", "0.2.0")]
     public class Plugin : BasePlugin
     {
         public const string Id = "com.comandocolor.mod";
@@ -18,17 +18,21 @@ namespace ComandoColorMod
         public override void Load()
         {
             L = Log;
+
             try
             {
-                new Harmony(Id).CreateClassProcessor(typeof(SendFreeChatPatch)).Patch();
-                L.LogInfo("[COR] patch ok: ChatController.SendFreeChat");
+                new Harmony(Id)
+                    .CreateClassProcessor(typeof(SendFreeChatPatch))
+                    .Patch();
+
+                L.LogInfo("[COR] Chat patch instalado.");
             }
             catch (Exception e)
             {
-                L.LogError("[COR] patch FALHOU: " + e);
+                L.LogError("[COR] Erro ao instalar patch: " + e);
             }
 
-            L.LogInfo("[COR] ComandoColor 0.1.1 carregado.");
+            L.LogInfo("[COR] ComandoColor 0.2.0 carregado.");
         }
     }
 
@@ -106,8 +110,9 @@ namespace ComandoColorMod
             if (a.Length == 0) return -1;
 
             int n;
+
             if (int.TryParse(a, out n))
-                return (n >= 0 && n < Total()) ? n : -1;
+                return n >= 0 && n < Total() ? n : -1;
 
             for (int i = 0; i < Total(); i++)
             {
@@ -117,9 +122,9 @@ namespace ComandoColorMod
 
             for (int i = 0; i < Nomes.Length && i < Total(); i++)
             {
-                for (int j = 0; j < Nomes[i].Length; j++)
+                foreach (string nome in Nomes[i])
                 {
-                    if (Norm(Nomes[i][j]) == a)
+                    if (Norm(nome) == a)
                     {
                         ptOut = PtSet.Contains(a);
                         return i;
@@ -167,11 +172,13 @@ namespace ComandoColorMod
 
                 int esp = t.IndexOfAny(new[] { ' ', '\t' });
 
-                string cmd = (esp < 0 ? t : t.Substring(0, esp))
-                    .ToLowerInvariant();
+                string cmd = (esp < 0
+                    ? t
+                    : t.Substring(0, esp)).ToLowerInvariant();
 
-                string arg = esp < 0 ? "" :
-                    t.Substring(esp + 1).Trim();
+                string arg = esp < 0
+                    ? ""
+                    : t.Substring(esp + 1).Trim();
 
                 if (cmd != "/color" &&
                     cmd != "/colour" &&
@@ -179,8 +186,6 @@ namespace ComandoColorMod
                     return true;
 
                 bool pt = cmd == "/cor";
-
-                Plugin.L.LogInfo("[COR] comando: " + t);
 
                 campo.Clear();
 
@@ -190,7 +195,7 @@ namespace ComandoColorMod
             }
             catch (Exception e)
             {
-                Plugin.L.LogError("[COR] SendFreeChatPatch: " + e);
+                Plugin.L.LogError("[COR] Erro no chat: " + e);
                 return true;
             }
         }
@@ -205,84 +210,199 @@ namespace ComandoColorMod
             {
                 chat.AddChatWarning(
                     (pt
-                    ? "Uso: /cor <nome ou número>. Cores: "
-                    : "Usage: /color <name or number>. Colors: ")
+                    ? "Uso: /cor <cor> ou /cor <jogador> <nova cor>. Cores: "
+                    : "Usage: /color <color> or /color <player> <new color>. Colors: ")
                     + Cores.Lista());
 
                 return;
             }
 
-            // Não exige mais LobbyBehaviour.Instance.
-            // Assim, o comando também pode ser executado durante a partida.
-
-            var lp = PlayerControl.LocalPlayer;
+            var local = PlayerControl.LocalPlayer;
             var cli = AmongUsClient.Instance;
 
-            if (lp == null || cli == null)
+            if (local == null || cli == null)
             {
-                chat.AddChatWarning(
-                    pt
-                    ? "Jogador ou conexão não encontrado."
-                    : "Player or connection not found.");
+                chat.AddChatWarning("Jogador ou conexão não encontrada.");
+                return;
+            }
+
+            // Um único argumento: altera a própria cor.
+            if (arg.IndexOfAny(new[] { ' ', '\t' }) < 0)
+            {
+                bool ptNome;
+                int id = Cores.Achar(arg, out ptNome);
+
+                if (id < 0)
+                {
+                    chat.AddChatWarning(
+                        (pt ? "Cor não encontrada: " : "Color not found: ")
+                        + arg);
+                    return;
+                }
+
+                if (ptNome) pt = true;
+
+                string nome = Cores.NomeDoJogo(id);
+
+                try
+                {
+                    if (cli.AmHost)
+                    {
+                        local.RpcSetColor((byte)id);
+                    }
+                    else
+                    {
+                        local.CmdCheckColor((byte)id);
+                    }
+
+                    chat.AddChatWarning(
+                        (pt ? "Sua cor foi alterada para " :
+                              "Your color was changed to ") + nome + ".");
+                }
+                catch (Exception e)
+                {
+                    Plugin.L.LogError("[COR] Erro na própria cor: " + e);
+                    chat.AddChatWarning("Não foi possível trocar sua cor.");
+                }
 
                 return;
             }
 
-            bool ptNome;
-            int id = Cores.Achar(arg, out ptNome);
+            // Dois ou mais argumentos:
+            // /color cyan blue
+            // /color EoUser blue
+            // O último argumento é a nova cor.
+            int ultimoEspaco = arg.LastIndexOfAny(new[] { ' ', '\t' });
 
-            if (ptNome) pt = true;
+            string identificador = arg.Substring(0, ultimoEspaco).Trim();
+            string novaCorTexto = arg.Substring(ultimoEspaco + 1).Trim();
 
-            if (id < 0)
+            if (identificador.Length == 0 || novaCorTexto.Length == 0)
             {
-                chat.AddChatWarning(
-                    (pt ? "Cor não encontrada: " : "Color not found: ")
-                    + arg
-                    + (pt
-                    ? ". Use /cor lista."
-                    : ". Use /color list."));
-
+                chat.AddChatWarning("Uso: /color <jogador ou cor atual> <nova cor>");
                 return;
             }
 
-            string nome = Cores.NomeDoJogo(id);
+            bool ptNova;
+            int novaCor = Cores.Achar(novaCorTexto, out ptNova);
+
+            if (novaCor < 0)
+            {
+                chat.AddChatWarning("Nova cor não encontrada: " + novaCorTexto);
+                return;
+            }
+
+            if (ptNova) pt = true;
+
+            // Procura primeiro pelo nome exato do jogador.
+            PlayerControl encontrado = null;
+            int quantidade = 0;
+
+            foreach (PlayerControl jogador in PlayerControl.AllPlayerControls)
+            {
+                if (jogador == null || jogador.Data == null)
+                    continue;
+
+                if (Cores.Norm(jogador.Data.PlayerName) ==
+                    Cores.Norm(identificador))
+                {
+                    encontrado = jogador;
+                    quantidade++;
+                }
+            }
+
+            // Se não encontrou pelo nome, procura pela cor atual.
+            if (quantidade == 0)
+            {
+                bool ptIdentificador;
+                int corAtual = Cores.Achar(identificador, out ptIdentificador);
+
+                if (corAtual >= 0)
+                {
+                    foreach (PlayerControl jogador in PlayerControl.AllPlayerControls)
+                    {
+                        if (jogador == null || jogador.Data == null)
+                            continue;
+
+                        if (jogador.Data.DefaultOutfit.ColorId == corAtual)
+                        {
+                            encontrado = jogador;
+                            quantidade++;
+                        }
+                    }
+                }
+            }
+
+            if (quantidade == 0 || encontrado == null)
+            {
+                chat.AddChatWarning(
+                    (pt ? "Nenhum jogador encontrado: " :
+                          "No player found: ") + identificador);
+                return;
+            }
+
+            if (quantidade > 1)
+            {
+                chat.AddChatWarning(
+                    (pt
+                    ? "Mais de um jogador corresponde a essa cor. Use o nome."
+                    : "More than one player has that color. Use their name."));
+                return;
+            }
+
+            string nomeJogador = encontrado.Data.PlayerName;
+            string nomeNovaCor = Cores.NomeDoJogo(novaCor);
 
             try
             {
-                if (cli.AmHost)
+                // O jogador pode alterar a própria cor sem ser host.
+                if (encontrado == local)
                 {
-                    lp.RpcSetColor((byte)id);
+                    if (cli.AmHost)
+                        encontrado.RpcSetColor((byte)novaCor);
+                    else
+                        encontrado.CmdCheckColor((byte)novaCor);
 
                     chat.AddChatWarning(
-                        (pt ? "Cor alterada para " : "Color changed to ")
-                        + nome + ".");
-                }
-                else
-                {
-                    lp.CmdCheckColor((byte)id);
+                        (pt ? "Sua cor foi alterada para " :
+                              "Your color was changed to ")
+                        + nomeNovaCor + ".");
 
-                    chat.AddChatWarning(
-                        (pt
-                        ? "Pedido de alteração enviado ao host: "
-                        : "Color change request sent to host: ")
-                        + nome
-                        + (pt
-                        ? " (o host pode recusar se estiver em uso)."
-                        : " (the host may refuse if taken)."));
+                    return;
                 }
+
+                // Alterar outro jogador exige autoridade do host.
+                if (!cli.AmHost)
+                {
+                    chat.AddChatWarning(
+                        pt
+                        ? "Você precisa ser o host para mudar a cor de outro jogador."
+                        : "You must be the host to change another player's color.");
+
+                    return;
+                }
+
+                encontrado.RpcSetColor((byte)novaCor);
+
+                chat.AddChatWarning(
+                    (pt ? "Cor de " : "Changed ")
+                    + nomeJogador
+                    + (pt ? " alterada para " : "'s color to ")
+                    + nomeNovaCor + ".");
 
                 Plugin.L.LogInfo(
-                    "[COR] cor id=" + id +
-                    " (" + nome + ") host=" + cli.AmHost);
+                    "[COR] Jogador " + nomeJogador +
+                    " recebeu a cor " + novaCor +
+                    " (" + nomeNovaCor + ").");
             }
             catch (Exception e)
             {
-                Plugin.L.LogError("[COR] Erro ao trocar cor: " + e);
+                Plugin.L.LogError("[COR] Erro ao mudar cor de outro jogador: " + e);
 
                 chat.AddChatWarning(
                     pt
-                    ? "Não foi possível trocar a cor."
-                    : "Could not change color.");
+                    ? "Não foi possível mudar a cor desse jogador."
+                    : "Could not change that player's color.");
             }
         }
     }
