@@ -172,10 +172,22 @@ namespace ComandoColorMod
 
         internal static void Send(PlayerControl target, byte colorId)
         {
+            if (target == null || target.Data == null)
+                throw new InvalidOperationException("Jogador alvo indisponível.");
+            SendRequest(target.Data.PlayerId, colorId);
+        }
+
+        internal static void SendAll(byte colorId)
+        {
+            SendRequest(byte.MaxValue, colorId);
+        }
+
+        private static void SendRequest(byte targetId, byte colorId)
+        {
             PlayerControl local = PlayerControl.LocalPlayer;
             AmongUsClient client = AmongUsClient.Instance;
 
-            if (local == null || target == null || client == null || target.Data == null)
+            if (local == null || client == null)
                 throw new InvalidOperationException("Jogador ou conexão indisponível.");
 
             MethodInfo startMethod = null;
@@ -205,7 +217,7 @@ namespace ComandoColorMod
             if (writeByte == null)
                 throw new MissingMethodException("MessageWriter.Write(byte) não encontrado.");
 
-            writeByte.Invoke(writer, new object[] { target.Data.PlayerId });
+            writeByte.Invoke(writer, new object[] { targetId });
             writeByte.Invoke(writer, new object[] { colorId });
 
             MethodInfo finishMethod = null;
@@ -254,8 +266,9 @@ namespace ComandoColorMod
                     return false;
                 }
 
-                PlayerControl target = FindPlayer(targetId);
-                if (target == null || target.Data == null)
+                bool allPlayers = targetId == byte.MaxValue;
+                PlayerControl target = allPlayers ? null : FindPlayer(targetId);
+                if (!allPlayers && (target == null || target.Data == null))
                 {
                     Plugin.L.LogWarning("[COR] Pedido recusado: jogador alvo não encontrado.");
                     return false;
@@ -265,7 +278,7 @@ namespace ComandoColorMod
                 pendingTargetId = targetId;
                 pendingColorId = colorId;
                 pendingRequesterName = __instance.Data.PlayerName;
-                pendingTargetName = target.Data.PlayerName;
+                pendingTargetName = allPlayers ? "todos os jogadores" : target.Data.PlayerName;
                 hasPending = true;
 
                 string colorName = Cores.NomeDoJogo(colorId);
@@ -306,8 +319,9 @@ namespace ComandoColorMod
             pendingRequesterName = "";
             pendingTargetName = "";
 
-            PlayerControl target = FindPlayer(targetId);
-            if (target == null || target.Data == null)
+            bool allPlayers = targetId == byte.MaxValue;
+            PlayerControl target = allPlayers ? null : FindPlayer(targetId);
+            if (!allPlayers && (target == null || target.Data == null))
             {
                 message = "O jogador da solicitação não está mais na partida.";
                 return false;
@@ -319,7 +333,19 @@ namespace ComandoColorMod
                 return false;
             }
 
-            target.RpcSetColor(colorId);
+            if (allPlayers)
+            {
+                foreach (PlayerControl player in PlayerControl.AllPlayerControls)
+                {
+                    if (player != null && player.Data != null)
+                        player.RpcSetColor(colorId);
+                }
+            }
+            else
+            {
+                target.RpcSetColor(colorId);
+            }
+
             message = "Solicitação de " + requester + " aceita: " +
                       targetName + " agora está " + Cores.NomeDoJogo(colorId) + ".";
             Plugin.L.LogInfo("[COR] Host aceitou a solicitação mais recente.");
@@ -421,8 +447,8 @@ namespace ComandoColorMod
             {
                 chat.AddChatWarning(
                     (pt
-                    ? "Uso: /cor <cor> ou /cor <jogador> <nova cor>. Cores: "
-                    : "Usage: /color <color> or /color <player> <new color>. Colors: ")
+                    ? "Uso: /cor <cor>, /cor <jogador> <cor> ou /cor all <cor>. Cores: "
+                    : "Usage: /color <color>, /color <player> <color>, or /color all <color>. Colors: ")
                     + Cores.Lista());
                 return;
             }
@@ -451,8 +477,13 @@ namespace ComandoColorMod
             }
             if (ptColor) pt = true;
 
+            bool allPlayers = hasTarget &&
+                (Cores.Norm(targetText) == "all" ||
+                 Cores.Norm(targetText) == "todos" ||
+                 Cores.Norm(targetText) == "everyone");
+
             PlayerControl target = local;
-            if (hasTarget)
+            if (hasTarget && !allPlayers)
             {
                 target = FindTarget(targetText, out int matches);
                 if (matches == 0 || target == null)
@@ -475,19 +506,38 @@ namespace ComandoColorMod
             {
                 if (client.AmHost)
                 {
-                    target.RpcSetColor((byte)colorId);
-                    chat.AddChatWarning(
-                        target == local
-                        ? (pt ? "Sua cor foi alterada para " : "Your color was changed to ") + colorName + "."
-                        : (pt ? "Cor de " : "Changed ") + targetName +
-                          (pt ? " alterada para " : "'s color to ") + colorName + ".");
+                    if (allPlayers)
+                    {
+                        foreach (PlayerControl player in PlayerControl.AllPlayerControls)
+                        {
+                            if (player != null && player.Data != null)
+                                player.RpcSetColor((byte)colorId);
+                        }
+                        chat.AddChatWarning(
+                            (pt ? "A cor de todos os jogadores foi alterada para " :
+                                  "Everyone's color was changed to ") + colorName + ".");
+                    }
+                    else
+                    {
+                        target.RpcSetColor((byte)colorId);
+                        chat.AddChatWarning(
+                            target == local
+                            ? (pt ? "Sua cor foi alterada para " : "Your color was changed to ") + colorName + "."
+                            : (pt ? "Cor de " : "Changed ") + targetName +
+                              (pt ? " alterada para " : "'s color to ") + colorName + ".");
+                    }
                     return;
                 }
 
                 // Jogadores que não são host enviam um pedido ao host.
-                PlayerColorRequestRpcPatch.Send(target, (byte)colorId);
+                if (allPlayers)
+                    PlayerColorRequestRpcPatch.SendAll((byte)colorId);
+                else
+                    PlayerColorRequestRpcPatch.Send(target, (byte)colorId);
+
                 chat.AddChatWarning(
-                    "Solicitação enviada ao host: " + targetName +
+                    "Solicitação enviada ao host: " +
+                    (allPlayers ? "todos os jogadores" : targetName) +
                     " para " + colorName + ". Aguarde /accept.");
             }
             catch (Exception e)
