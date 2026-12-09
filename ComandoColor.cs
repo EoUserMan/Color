@@ -1,12 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
-using Hazel;
 
 namespace ComandoColorMod
 {
@@ -175,49 +175,90 @@ namespace ComandoColorMod
             PlayerControl local = PlayerControl.LocalPlayer;
             AmongUsClient client = AmongUsClient.Instance;
 
-            if (local == null || target == null || client == null)
+            if (local == null || target == null || client == null || target.Data == null)
                 throw new InvalidOperationException("Jogador ou conexão indisponível.");
 
-            MessageWriter writer = client.StartRpcImmediately(
-                local.NetId, RequestRpcId, SendOption.Reliable, -1);
+            MethodInfo startMethod = null;
+            foreach (MethodInfo method in client.GetType().GetMethods(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (method.Name == "StartRpcImmediately" &&
+                    method.GetParameters().Length == 4)
+                {
+                    startMethod = method;
+                    break;
+                }
+            }
 
-            writer.Write(target.Data.PlayerId);
-            writer.Write(colorId);
-            client.FinishRpcImmediately(writer);
+            if (startMethod == null)
+                throw new MissingMethodException("StartRpcImmediately não encontrado.");
+
+            ParameterInfo[] parameters = startMethod.GetParameters();
+            object reliable = Enum.Parse(parameters[2].ParameterType, "Reliable");
+            object writer = startMethod.Invoke(client, new object[]
+            {
+                local.NetId, RequestRpcId, reliable, -1
+            });
+
+            MethodInfo writeByte = writer.GetType().GetMethod(
+                "Write", new Type[] { typeof(byte) });
+            if (writeByte == null)
+                throw new MissingMethodException("MessageWriter.Write(byte) não encontrado.");
+
+            writeByte.Invoke(writer, new object[] { target.Data.PlayerId });
+            writeByte.Invoke(writer, new object[] { colorId });
+
+            MethodInfo finishMethod = null;
+            foreach (MethodInfo method in client.GetType().GetMethods(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (method.Name == "FinishRpcImmediately" &&
+                    method.GetParameters().Length == 1)
+                {
+                    finishMethod = method;
+                    break;
+                }
+            }
+
+            if (finishMethod == null)
+                throw new MissingMethodException("FinishRpcImmediately não encontrado.");
+
+            finishMethod.Invoke(client, new object[] { writer });
         }
 
-        private static void Prefix(
+        private static bool Prefix(
             PlayerControl __instance,
             byte callId,
-            MessageReader reader,
-            ref bool __runOriginal)
+            object reader)
         {
             if (callId != RequestRpcId)
-                return;
-
-            __runOriginal = false;
+                return true;
 
             try
             {
                 AmongUsClient client = AmongUsClient.Instance;
                 if (client == null || !client.AmHost || __instance == null ||
                     __instance.Data == null)
-                    return;
+                    return false;
 
-                byte targetId = reader.ReadByte();
-                byte colorId = reader.ReadByte();
+                MethodInfo readByte = reader.GetType().GetMethod("ReadByte", Type.EmptyTypes);
+                if (readByte == null)
+                    return false;
+
+                byte targetId = (byte)readByte.Invoke(reader, null);
+                byte colorId = (byte)readByte.Invoke(reader, null);
 
                 if (colorId >= Cores.Total())
                 {
                     Plugin.L.LogWarning("[COR] Pedido recusado: ID de cor inválido.");
-                    return;
+                    return false;
                 }
 
                 PlayerControl target = FindPlayer(targetId);
                 if (target == null || target.Data == null)
                 {
                     Plugin.L.LogWarning("[COR] Pedido recusado: jogador alvo não encontrado.");
-                    return;
+                    return false;
                 }
 
                 pendingRequesterId = __instance.Data.PlayerId;
@@ -241,6 +282,8 @@ namespace ComandoColorMod
             {
                 Plugin.L.LogError("[COR] Erro ao receber solicitação de cor: " + e);
             }
+
+            return false;
         }
 
         internal static bool AcceptLatest(out string message)
