@@ -34,7 +34,7 @@ namespace ComandoColorMod
                     typeof(HostOnlyProtocolPatch)).Patch();
 
                 L.LogInfo("[COR] ComandoColor 0.4.0 carregado.");
-                L.LogInfo("[COR] Chat normal preservado; solicitações de cor via RPC.");
+                L.LogInfo("[COR] Host-only ativo; pedidos recebidos pelo /cmd nativo.");
             }
             catch (Exception e)
             {
@@ -398,8 +398,8 @@ namespace ComandoColorMod
             {
                 chat.AddChatWarning(
                     (pt
-                    ? "Uso: /cor <cor>, /cor <jogador> <cor> ou /cor all <cor>. Cores: "
-                    : "Usage: /color <color>, /color <player> <color>, or /color all <color>. Colors: ")
+                    ? "Uso: /cor <cor>, /cor <jogador> <cor> ou /cor all <cor>. Outros jogadores: /cmd color <cor>. Cores: "
+                    : "Usage: /color <color>, /color <player> <color>, or /color all <color>. Other players: /cmd color <color>. Colors: ")
                     + Cores.Lista());
                 return;
             }
