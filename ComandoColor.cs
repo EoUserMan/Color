@@ -228,10 +228,10 @@ namespace ComandoColorMod
 
         private static bool Prefix(
             PlayerControl __instance,
-            byte callId,
-            object reader)
+            byte __0,
+            object __1)
         {
-            if (callId != RequestRpcId)
+            if (__0 != RequestRpcId)
                 return true;
 
             try
@@ -241,11 +241,11 @@ namespace ComandoColorMod
                     __instance.Data == null)
                     return false;
 
-                MethodInfo readByte = reader.GetType().GetMethod("ReadByte", Type.EmptyTypes);
+                MethodInfo readByte = __1.GetType().GetMethod("ReadByte", Type.EmptyTypes);
                 if (readByte == null)
                     return false;
 
-                byte targetId = (byte)readByte.Invoke(reader, null);
+                byte targetId = (byte)readByte.Invoke(__1, null);
                 byte colorId = (byte)readByte.Invoke(reader, null);
 
                 if (colorId >= Cores.Total())
