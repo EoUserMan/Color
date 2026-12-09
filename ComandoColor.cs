@@ -28,7 +28,10 @@ namespace ComandoColorMod
                     typeof(SendFreeChatPatch)).Patch();
 
                 harmony.CreateClassProcessor(
-                    typeof(PlayerColorRequestRpcPatch)).Patch();
+                    typeof(HostOnlyChatCommandPatch)).Patch();
+
+                harmony.CreateClassProcessor(
+                    typeof(HostOnlyProtocolPatch)).Patch();
 
                 L.LogInfo("[COR] ComandoColor 0.4.0 carregado.");
                 L.LogInfo("[COR] Chat normal preservado; solicitações de cor via RPC.");
@@ -156,153 +159,56 @@ namespace ComandoColorMod
         }
     }
 
-    // RPC próprio do ComandoColor. O host recebe o pedido e mantém
-    // somente o mais recente até o comando /accept.
-    [HarmonyPatch(typeof(PlayerControl), "HandleRpc")]
-    internal static class PlayerColorRequestRpcPatch
+    // Estado local do host: pedidos chegam pelo comando /cmd nativo do Among Us.
+    internal static class ColorRequests
     {
-        internal const byte RequestRpcId = 250;
-
         private static bool hasPending;
-        private static byte pendingRequesterId;
         private static byte pendingTargetId;
         private static byte pendingColorId;
         private static string pendingRequesterName = "";
         private static string pendingTargetName = "";
 
-        internal static void Send(PlayerControl target, byte colorId)
+        internal static void Receive(PlayerControl requester, string args)
         {
-            if (target == null || target.Data == null)
-                throw new InvalidOperationException("Jogador alvo indisponível.");
-            SendRequest(target.Data.PlayerId, colorId);
-        }
+            if (requester == null || requester.Data == null) return;
 
-        internal static void SendAll(byte colorId)
-        {
-            SendRequest(byte.MaxValue, colorId);
-        }
+            int split = args.LastIndexOfAny(new[] { ' ', '\\t' });
+            bool hasTarget = split >= 0;
+            string targetText = hasTarget ? args.Substring(0, split).Trim() : "";
+            string colorText = hasTarget ? args.Substring(split + 1).Trim() : args.Trim();
 
-        private static void SendRequest(byte targetId, byte colorId)
-        {
-            PlayerControl local = PlayerControl.LocalPlayer;
-            AmongUsClient client = AmongUsClient.Instance;
-
-            if (local == null || client == null)
-                throw new InvalidOperationException("Jogador ou conexão indisponível.");
-
-            MethodInfo startMethod = null;
-            foreach (MethodInfo method in client.GetType().GetMethods(
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            bool ignored;
+            int colorId = Cores.Achar(colorText, out ignored);
+            if (colorId < 0)
             {
-                if (method.Name == "StartRpcImmediately" &&
-                    method.GetParameters().Length == 4)
-                {
-                    startMethod = method;
-                    break;
-                }
+                ShowToHost("[ComandoColor] Cor não encontrada no pedido de " + requester.Data.PlayerName + ".");
+                return;
             }
 
-            if (startMethod == null)
-                throw new MissingMethodException("StartRpcImmediately não encontrado.");
-
-            ParameterInfo[] parameters = startMethod.GetParameters();
-            object reliable = Enum.Parse(parameters[2].ParameterType, "Reliable");
-            object writer = startMethod.Invoke(client, new object[]
+            bool allPlayers = hasTarget &&
+                (Cores.Norm(targetText) == "all" || Cores.Norm(targetText) == "todos" ||
+                 Cores.Norm(targetText) == "everyone");
+            PlayerControl target = allPlayers ? null : (hasTarget ? FindPlayer(targetText) : requester);
+            if (!allPlayers && (target == null || target.Data == null))
             {
-                local.NetId, RequestRpcId, reliable, -1
-            });
-
-            MethodInfo writeByte = writer.GetType().GetMethod(
-                "Write", new Type[] { typeof(byte) });
-            if (writeByte == null)
-                throw new MissingMethodException("MessageWriter.Write(byte) não encontrado.");
-
-            writeByte.Invoke(writer, new object[] { targetId });
-            writeByte.Invoke(writer, new object[] { colorId });
-
-            MethodInfo finishMethod = null;
-            foreach (MethodInfo method in client.GetType().GetMethods(
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-            {
-                if (method.Name == "FinishRpcImmediately" &&
-                    method.GetParameters().Length == 1)
-                {
-                    finishMethod = method;
-                    break;
-                }
+                ShowToHost("[ComandoColor] Jogador não encontrado no pedido de " + requester.Data.PlayerName + ".");
+                return;
             }
 
-            if (finishMethod == null)
-                throw new MissingMethodException("FinishRpcImmediately não encontrado.");
+            pendingTargetId = allPlayers ? byte.MaxValue : target.Data.PlayerId;
+            pendingColorId = (byte)colorId;
+            pendingRequesterName = requester.Data.PlayerName;
+            pendingTargetName = allPlayers ? "todos os jogadores" : target.Data.PlayerName;
+            hasPending = true;
 
-            finishMethod.Invoke(client, new object[] { writer });
-        }
-
-        private static bool Prefix(
-            PlayerControl __instance,
-            byte __0,
-            object __1)
-        {
-            if (__0 != RequestRpcId)
-                return true;
-
-            try
-            {
-                AmongUsClient client = AmongUsClient.Instance;
-                if (client == null || !client.AmHost || __instance == null ||
-                    __instance.Data == null)
-                    return false;
-
-                MethodInfo readByte = __1.GetType().GetMethod("ReadByte", Type.EmptyTypes);
-                if (readByte == null)
-                    return false;
-
-                byte targetId = (byte)readByte.Invoke(__1, null);
-                byte colorId = (byte)readByte.Invoke(__1, null);
-
-                if (colorId >= Cores.Total())
-                {
-                    Plugin.L.LogWarning("[COR] Pedido recusado: ID de cor inválido.");
-                    return false;
-                }
-
-                bool allPlayers = targetId == byte.MaxValue;
-                PlayerControl target = allPlayers ? null : FindPlayer(targetId);
-                if (!allPlayers && (target == null || target.Data == null))
-                {
-                    Plugin.L.LogWarning("[COR] Pedido recusado: jogador alvo não encontrado.");
-                    return false;
-                }
-
-                pendingRequesterId = __instance.Data.PlayerId;
-                pendingTargetId = targetId;
-                pendingColorId = colorId;
-                pendingRequesterName = __instance.Data.PlayerName;
-                pendingTargetName = allPlayers ? "todos os jogadores" : target.Data.PlayerName;
-                hasPending = true;
-
-                string colorName = Cores.NomeDoJogo(colorId);
-                ShowToHost(
-                    "[ComandoColor] " + pendingRequesterName +
-                    " pediu para mudar a cor de " + pendingTargetName +
-                    " para " + colorName + ". Digite /accept para aceitar.");
-
-                Plugin.L.LogInfo(
-                    "[COR] Solicitação recebida de " + pendingRequesterName +
-                    " para " + pendingTargetName + ": " + colorName + ".");
-            }
-            catch (Exception e)
-            {
-                Plugin.L.LogError("[COR] Erro ao receber solicitação de cor: " + e);
-            }
-
-            return false;
+            ShowToHost("[ComandoColor] " + pendingRequesterName + " pediu para mudar " +
+                pendingTargetName + " para " + Cores.NomeDoJogo(colorId) +
+                ". Digite /accept para aceitar.");
         }
 
         internal static bool AcceptLatest(out string message)
         {
             message = "";
-
             if (!hasPending)
             {
                 message = "Não há solicitações de cor pendentes.";
@@ -313,19 +219,9 @@ namespace ComandoColorMod
             byte colorId = pendingColorId;
             string requester = pendingRequesterName;
             string targetName = pendingTargetName;
-
-            // Limpa antes de aplicar para impedir uma segunda aceitação acidental.
             hasPending = false;
             pendingRequesterName = "";
             pendingTargetName = "";
-
-            bool allPlayers = targetId == byte.MaxValue;
-            PlayerControl target = allPlayers ? null : FindPlayer(targetId);
-            if (!allPlayers && (target == null || target.Data == null))
-            {
-                message = "O jogador da solicitação não está mais na partida.";
-                return false;
-            }
 
             if (colorId >= Cores.Total())
             {
@@ -333,34 +229,47 @@ namespace ComandoColorMod
                 return false;
             }
 
-            if (allPlayers)
+            if (targetId == byte.MaxValue)
             {
                 foreach (PlayerControl player in PlayerControl.AllPlayerControls)
-                {
-                    if (player != null && player.Data != null)
-                        player.RpcSetColor(colorId);
-                }
+                    if (player != null && player.Data != null) player.RpcSetColor(colorId);
             }
             else
             {
+                PlayerControl target = FindPlayer(targetId);
+                if (target == null || target.Data == null)
+                {
+                    message = "O jogador da solicitação não está mais na partida.";
+                    return false;
+                }
                 target.RpcSetColor(colorId);
             }
 
-            message = "Solicitação de " + requester + " aceita: " +
-                      targetName + " agora está " + Cores.NomeDoJogo(colorId) + ".";
-            Plugin.L.LogInfo("[COR] Host aceitou a solicitação mais recente.");
+            message = "Solicitação de " + requester + " aceita: " + targetName +
+                " agora está " + Cores.NomeDoJogo(colorId) + ".";
             return true;
         }
 
-        private static PlayerControl FindPlayer(byte playerId)
+        private static PlayerControl FindPlayer(string identifier)
+        {
+            string normalized = Cores.Norm(identifier);
+            foreach (PlayerControl player in PlayerControl.AllPlayerControls)
+                if (player != null && player.Data != null &&
+                    Cores.Norm(player.Data.PlayerName) == normalized) return player;
+
+            bool ignored;
+            int color = Cores.Achar(identifier, out ignored);
+            if (color >= 0)
+                foreach (PlayerControl player in PlayerControl.AllPlayerControls)
+                    if (player != null && player.Data != null &&
+                        player.Data.DefaultOutfit.ColorId == color) return player;
+            return null;
+        }
+
+        private static PlayerControl FindPlayer(byte id)
         {
             foreach (PlayerControl player in PlayerControl.AllPlayerControls)
-            {
-                if (player != null && player.Data != null &&
-                    player.Data.PlayerId == playerId)
-                    return player;
-            }
-
+                if (player != null && player.Data != null && player.Data.PlayerId == id) return player;
             return null;
         }
 
@@ -369,14 +278,56 @@ namespace ComandoColorMod
             try
             {
                 HudManager hud = HudManager.Instance;
-                if (hud != null && hud.Chat != null)
-                    hud.Chat.AddChatWarning(message);
-                else
-                    Plugin.L.LogWarning(message);
+                if (hud != null && hud.Chat != null) hud.Chat.AddChatWarning(message);
+                else Plugin.L.LogWarning(message);
             }
-            catch (Exception e)
+            catch (Exception e) { Plugin.L.LogError("[COR] Erro ao mostrar pedido: " + e); }
+        }
+    }
+
+    // O servidor encaminha /cmd exclusivamente ao host em salas host-only (+25).
+    [HarmonyPatch(typeof(ChatController), nameof(ChatController.AddChat))]
+    internal static class HostOnlyChatCommandPatch
+    {
+        private static bool Prefix(PlayerControl sourcePlayer, string chatText, bool censor)
+        {
+            try
             {
-                Plugin.L.LogError("[COR] Não foi possível mostrar mensagem ao host: " + e);
+                AmongUsClient client = AmongUsClient.Instance;
+                if (client == null || !client.AmHost || sourcePlayer == null ||
+                    string.IsNullOrWhiteSpace(chatText)) return true;
+
+                string text = chatText.Trim();
+                if (!text.StartsWith("/cmd ", StringComparison.OrdinalIgnoreCase)) return true;
+
+                string command = text.Substring(5).Trim();
+                int split = command.IndexOfAny(new[] { ' ', '\\t' });
+                string name = split < 0 ? command : command.Substring(0, split);
+                string args = split < 0 ? "" : command.Substring(split + 1).Trim();
+
+                if (name.Equals("color", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("colour", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("cor", StringComparison.OrdinalIgnoreCase))
+                {
+                    ColorRequests.Receive(sourcePlayer, args);
+                    return false;
+                }
+            }
+            catch (Exception e) { Plugin.L.LogError("[COR] Erro ao processar /cmd: " + e); }
+            return true;
+        }
+    }
+
+    // Marca o protocolo como host-only (+25), habilitando /cmd no servidor.
+    [HarmonyPatch(typeof(Constants), nameof(Constants.GetBroadcastVersion))]
+    internal static class HostOnlyProtocolPatch
+    {
+        private static void Postfix(ref int __result)
+        {
+            if (AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost)
+            {
+                int revision = __result % 50;
+                if (revision < 25) __result += 25;
             }
         }
     }
@@ -434,7 +385,7 @@ namespace ComandoColorMod
             }
 
             string message;
-            PlayerColorRequestRpcPatch.AcceptLatest(out message);
+            ColorRequests.AcceptLatest(out message);
             chat.AddChatWarning(message);
         }
 
@@ -459,6 +410,12 @@ namespace ComandoColorMod
             if (local == null || client == null)
             {
                 chat.AddChatWarning("Jogador ou conexão não encontrada.");
+                return;
+            }
+
+            if (!client.AmHost)
+            {
+                chat.AddChatWarning("Use /cmd color <cor> ou /cmd color <jogador> <cor> para enviar um pedido ao host.");
                 return;
             }
 
@@ -529,16 +486,7 @@ namespace ComandoColorMod
                     return;
                 }
 
-                // Jogadores que não são host enviam um pedido ao host.
-                if (allPlayers)
-                    PlayerColorRequestRpcPatch.SendAll((byte)colorId);
-                else
-                    PlayerColorRequestRpcPatch.Send(target, (byte)colorId);
-
-                chat.AddChatWarning(
-                    "Solicitação enviada ao host: " +
-                    (allPlayers ? "todos os jogadores" : targetName) +
-                    " para " + colorName + ". Aguarde /accept.");
+                chat.AddChatWarning("Somente o host pode aplicar cores.");
             }
             catch (Exception e)
             {
