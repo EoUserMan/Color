@@ -30,8 +30,6 @@ namespace ComandoColorMod
                 harmony.CreateClassProcessor(
                     typeof(HostOnlyChatCommandPatch)).Patch();
 
-                harmony.CreateClassProcessor(
-                    typeof(HostOnlyProtocolPatch)).Patch();
 
                 L.LogInfo("[COR] ComandoColor 0.4.0 carregado.");
                 L.LogInfo("[COR] Host-only ativo; pedidos recebidos pelo /cmd nativo.");
@@ -315,20 +313,6 @@ namespace ComandoColorMod
             }
             catch (Exception e) { Plugin.L.LogError("[COR] Erro ao processar /cmd: " + e); }
             return true;
-        }
-    }
-
-    // Marca o protocolo como host-only (+25), habilitando /cmd no servidor.
-    [HarmonyPatch(typeof(Constants), nameof(Constants.GetBroadcastVersion))]
-    internal static class HostOnlyProtocolPatch
-    {
-        private static void Postfix(ref int __result)
-        {
-            if (AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost)
-            {
-                int revision = __result % 50;
-                if (revision < 25) __result += 25;
-            }
         }
     }
 
