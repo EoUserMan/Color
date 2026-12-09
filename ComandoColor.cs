@@ -372,7 +372,7 @@ namespace ComandoColorMod
                     return true;
 
                 string t = bruto.Trim();
-                int esp = t.IndexOfAny(new[] { ' ', '\\t' });
+                int esp = t.IndexOfAny(new[] { ' ', '\t' });
                 string cmd = (esp < 0 ? t : t.Substring(0, esp)).ToLowerInvariant();
                 string arg = esp < 0 ? "" : t.Substring(esp + 1).Trim();
 
@@ -436,7 +436,7 @@ namespace ComandoColorMod
                 return;
             }
 
-            int split = arg.LastIndexOfAny(new[] { ' ', '\\t' });
+            int split = arg.LastIndexOfAny(new[] { ' ', '\t' });
             bool hasTarget = split >= 0;
             string targetText = hasTarget ? arg.Substring(0, split).Trim() : "";
             string colorText = hasTarget ? arg.Substring(split + 1).Trim() : arg.Trim();
