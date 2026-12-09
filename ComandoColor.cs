@@ -246,7 +246,7 @@ namespace ComandoColorMod
                     return false;
 
                 byte targetId = (byte)readByte.Invoke(__1, null);
-                byte colorId = (byte)readByte.Invoke(reader, null);
+                byte colorId = (byte)readByte.Invoke(__1, null);
 
                 if (colorId >= Cores.Total())
                 {
