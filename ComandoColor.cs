@@ -172,7 +172,7 @@ namespace ComandoColorMod
         {
             if (requester == null || requester.Data == null) return;
 
-            int split = args.LastIndexOfAny(new[] { ' ', '\\t' });
+            int split = args.LastIndexOfAny(new[] { ' ', '\t' });
             bool hasTarget = split >= 0;
             string targetText = hasTarget ? args.Substring(0, split).Trim() : "";
             string colorText = hasTarget ? args.Substring(split + 1).Trim() : args.Trim();
@@ -301,7 +301,7 @@ namespace ComandoColorMod
                 if (!text.StartsWith("/cmd ", StringComparison.OrdinalIgnoreCase)) return true;
 
                 string command = text.Substring(5).Trim();
-                int split = command.IndexOfAny(new[] { ' ', '\\t' });
+                int split = command.IndexOfAny(new[] { ' ', '\t' });
                 string name = split < 0 ? command : command.Substring(0, split);
                 string args = split < 0 ? "" : command.Substring(split + 1).Trim();
 
